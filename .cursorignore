@@ -1,0 +1,9 @@
+# Add directories or file patterns to ignore during indexing (e.g. foo/ or *.csv)
+cqut_content.html
+**/venv/
+**/venv*/
+**/.venv/
+**/.venv310/
+**/.venv310*/
+**/.idea/
+**/__pycache__/

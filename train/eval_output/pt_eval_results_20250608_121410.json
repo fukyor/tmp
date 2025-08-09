@@ -1,0 +1,20 @@
+{
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "adapters": "output/v0-20250608-112237/checkpoint-45",
+  "template_type": "qwen2_5",
+  "val_dataset": "output/v0-20250608-112237/val_dataset.jsonl",
+  "sample_count": 27,
+  "metrics": {
+    "rouge-1": 0.0,
+    "rouge-2": 0.0,
+    "rouge-l": 0.0,
+    "bleu-4": 0.1129216459715784
+  },
+  "start_time": "2025-06-08 12:11:23",
+  "end_time": "2025-06-08 12:14:10",
+  "duration_seconds": 167.834774,
+  "model_loading_seconds": 8.682296752929688,
+  "infer_backend": "pt",
+  "batch_size": 4,
+  "random_seed": 1928312534
+}

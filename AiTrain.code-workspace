@@ -1,0 +1,20 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../ms-swift"
+		},
+		{
+			"path": "../modelscope"
+		},
+		{
+			"path": "../modelscope-agent"
+		},
+		{
+			"path": "../../MyProject/go"
+		}
+	],
+	"settings": {}
+}

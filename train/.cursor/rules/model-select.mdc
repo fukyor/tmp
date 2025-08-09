@@ -1,0 +1,6 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+- 任何时候模型都固定使用 Qwen/Qwen2.5-0.5B-Instruct

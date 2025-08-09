@@ -1,0 +1,7 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+- 只保留核心代码，保证代码结构清晰易懂。
+- 严格参照官方示例和SDK，不要自己想象不存在的函数

@@ -1,0 +1,8 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+- 你需要生成代码的时候需要注意，当前微调使用的是指令监督微调(SFT) + LoRA参数高效微调作为微调基础
+
+- 注意提醒用户使用tensorboard --logdir=output/v4-20250515-082643/runs进行微调评估

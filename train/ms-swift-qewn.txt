@@ -1,0 +1,346 @@
+MS-SWIFT 文档概要
+
+1. 简介
+
+MS-SWIFT (ModelScope SWIFT) 是 ModelScope 社区提供的大模型和多模态大模型训练和部署框架。
+
+
+2. MS-SWIFT 的 LLM 训练特性
+
+模型类型: 支持 500+ 纯文本大模型和 200+ 多模态大模型。
+
+硬件支持: 兼容 CPU、RTX 系列 GPU、T4/V100、A10/A100/H100、Ascend NPU、MPS 等。
+
+训练方法: 支持全参数微调、LoRA、QLoRA、DoRA 等。
+
+分布式训练: 支持 DDP、device_map、DeepSpeed ZeRO-2/ZeRO-3、FSDP，以及 Megatron 的并行技术（Tensor Parallelism, Pipeline Parallelism, Sequence Parallelism, Expert Parallelism）。
+
+RLHF 训练: 支持 DPO, GRPO, DAPO, RM, PPO, KTO 等人类对齐方法，支持纯文本和多模态大模型。
+
+3. 训练演示和自定义数据集
+
+本文档提供训练演示和自定义数据集格式，包括 Qwen3-8B 的 SFT 和 GRPO，以及 Megatron-SWIFT (ms-swift 对 Megatron-LM 的集成) 在 Qwen3-30B-A3B 上的 SFT。
+
+MoE 模型通过专家并行技术加速近 10 倍。
+
+4. 环境设置
+
+pip install ms-swift -U
+# 从源码安装
+pip install git+https://github.com/modelscope/ms-swift.git
+
+pip install transformers -U
+
+# 可选包
+pip install deepspeed  # 多 GPU 训练
+pip install liger-kernel  # 节省 GPU 内存
+pip install flash-attn --no-build-isolation
+
+
+5. 监督式微调 (SFT)
+
+数据准备:
+
+自定义数据集格式（JSON、JSONL 或 CSV）：
+
+# 通用格式
+{"messages": [
+    {"role": "system", "content": "<system-prompt>"},
+    {"role": "user", "content": "<query1>"},
+    {"role": "assistant", "content": "<response1>"}
+]}
+# 带 think 的格式
+{"messages": [
+    {"role": "user", "content": "浙江省的省会在哪里？"},
+    {"role": "assistant", "content": "<think>\n...\n</think>\n\n浙江省的省会是杭州。"}
+]}
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Json
+IGNORE_WHEN_COPYING_END
+
+完整的数据集格式指南: https://swift.readthedocs.io/en/latest/Customization/Custom-dataset.html
+
+保留模型推理能力的方法
+
+方法1: 在训练时指定 --loss_scale ignore_empty_think 忽略 <think>\n\n</think>\n\n 的损失计算。
+
+方法2: 在数据集中的query添加 /no_think 来避免推理能力的损失。
+
+30 分钟自认知微调:
+
+针对 Qwen3-8B 模型，在 ModelScope 的 A10 免费计算资源上进行 30 分钟的自认知微调。
+
+训练后，模型会将自己识别为 "swift-robot"，由 "swift" 训练，而不是 "Qwen"，由 Alibaba Cloud 训练。
+
+离线环境训练需要手动下载模型和数据集，并指定 --model <model-path> 和 --dataset <dataset-dir>.
+
+自认知数据集: https://modelscope.cn/datasets/swift/self-cognition
+
+CUDA_VISIBLE_DEVICES=0 \
+swift sft \
+    --model Qwen/Qwen3-8B \
+    --train_type lora \
+    --dataset 'swift/Qwen3-SFT-Mixin#2000' \
+              'swift/self-cognition:qwen3#600' \
+    --torch_dtype bfloat16 \
+    --num_train_epochs 1 \
+    --per_device_train_batch_size 1 \
+    --per_device_eval_batch_size 1 \
+    --learning_rate 1e-4 \
+    --lora_rank 8 \
+    --lora_alpha 32 \
+    --target_modules all-linear \
+    --gradient_accumulation_steps 16 \
+    --eval_steps 50 \
+    --save_steps 50 \
+    --save_total_limit 2 \
+    --logging_steps 5 \
+    --max_length 2048 \
+    --output_dir output \
+    --warmup_ratio 0.05 \
+    --dataloader_num_workers 4 \
+    --model_author swift \
+    --model_name swift-robot
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+微调结果测试:
+
+CUDA_VISIBLE_DEVICES=0 \
+swift infer \
+    --adapters output/vx-xxx/checkpoint-xxx \
+    --stream true \
+    --temperature 0 \
+    --max_new_tokens 2048
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+ModelScope 社区下载模型和数据集，使用 HuggingFace 社区需指定 --use_hf true
+
+合并 LoRA 权重:
+
+swift export \
+    --adapters output/checkpoint-xxx \
+    --merge_lora true
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+推送模型到 ModelScope/HuggingFace:
+
+# 推送完整权重时，将 `--adapters` 改为 `--model`。
+# Modelscope hub_token 在: https://modelscope.cn/my/myaccesstoken
+swift export \
+    --adapters output/checkpoint-xxx \
+    --push_to_hub true \
+    --hub_model_id '<hub-model-id>' \
+    --hub_token '<hub-token>' \
+    --use_hf false
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+多 GPU 训练示例:
+
+# 4 * 60GB
+# 可通过设置 `--dataset AI-ModelScope/alpaca-gpt4-data-en` 运行实验。
+# 指定 `--packing true` 时，必须额外设置 `--attn_impl flash_attn`。
+
+NPROC_PER_NODE=4 \
+CUDA_VISIBLE_DEVICES=0,1,2,3 \
+swift sft \
+    --model Qwen/Qwen3-8B \
+    --train_type full \
+    --dataset '<your-dataset>' \
+    --torch_dtype bfloat16 \
+    --per_device_train_batch_size 1 \
+    --per_device_eval_batch_size 1 \
+    --learning_rate 1e-5 \
+    --gradient_accumulation_steps 4 \
+    --packing true \
+    --eval_steps 100 \
+    --save_steps 100 \
+    --logging_steps 5 \
+    --max_length 8192 \
+    --warmup_ratio 0.05 \
+    --dataloader_num_workers 8 \
+    --dataset_num_proc 8 \
+    --save_total_limit 2 \
+    --save_only_model true \
+    --output_dir output \
+    --deepspeed zero3 \
+    --use_liger_kernel true \
+    --attn_impl flash_attn
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+6. 强化学习 (RL)
+
+MS-SWIFT 支持 RLHF 方法，如 DPO、GRPO、DAPO、PPO、KTO 等。
+
+RLHF 支持信息: https://swift.readthedocs.io/en/latest/Instruction/Pre-training-and-Fine-tuning.html
+
+环境设置
+
+安装额外的依赖：
+
+pip install "math_verify==0.5.2"
+pip install vllm
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+数据准备:
+
+GRPO 训练数据集格式与 SFT 类似，除了最后一轮的 assistant 部分不需要。 如果使用准确度作为奖励，则需要一个 solution 列来计算准确度。
+
+{"messages": [{"role": "user", "content": "Tell me tomorrow's weather"}]}
+{"messages": [{"role": "user", "content": "What is 1 + 1?"}, {"role": "assistant", "content": "It equals 2"}, {"role": "user", "content": "What about adding 1?"}]}
+{"messages": [{"role": "user", "content": "What is your name?"}]}
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Json
+IGNORE_WHEN_COPYING_END
+
+其他 RLHF 算法数据集格式: https://swift.readthedocs.io/en/latest/Customization/Custom-dataset.html#rlhf
+
+其他列作为**kwargs传递给奖励函数，用于额外的定制。
+
+自定义奖励函数示例: https://github.com/modelscope/ms-swift/tree/main/examples/train/grpo/plugin
+
+训练脚本（利用vLLM加速采样过程）
+
+# 70G*8
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+NPROC_PER_NODE=8 \
+swift rlhf \
+    --rlhf_type grpo \
+    --model Qwen/Qwen3-8B \
+    --train_type full \
+    --dataset 'AI-MO/NuminaMath-TIR#5000' \
+    --torch_dtype bfloat16 \
+    --num_train_epochs 1 \
+    --per_device_train_batch_size 2 \
+    --per_device_eval_batch_size 2 \
+    --learning_rate 1e-6 \
+    --save_total_limit 2 \
+    --logging_steps 5 \
+    --output_dir output \
+    --gradient_accumulation_steps 1 \
+    --warmup_ratio 0.05 \
+    --dataloader_num_workers 4 \
+    --max_completion_length 4096 \
+    --vllm_max_model_len 8192 \
+    --reward_funcs accuracy \
+    --num_generations 16 \
+    --use_vllm true \
+    --vllm_gpu_memory_utilization 0.4 \
+    --sleep_level 1 \
+    --offload_model true \
+    --offload_optimizer true \
+    --gc_collect_after_offload true \
+    --deepspeed zero3 \
+    --num_infer_workers 8 \
+    --tensor_parallel_size 1 \
+    --temperature 1.0 \
+    --top_p 0.85 \
+    --log_completions true \
+    --overlong_filter true
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+7. Megatron-SWIFT
+
+MS-SWIFT 集成了 Megatron 并行技术，加速大模型训练。支持模型列表见: https://swift.readthedocs.io/en/latest/Instruction/Supported-models-and-datasets.html
+
+环境准备和 HF 与 MCore 模型权重转换: https://swift.readthedocs.io/en/latest/Instruction/Megatron-SWIFT-Training.html
+
+Alibaba Cloud DLC 上启动训练 (2 机器，8 * 80GiB A800 GPU):
+
+# https://help.aliyun.com/zh/pai/user-guide/general-environment-variables
+# 确保两个节点的权重保存路径相同
+NNODES=$WORLD_SIZE \
+NODE_RANK=$RANK \
+megatron sft \
+    --load Qwen3-30B-A3B-Base-mcore \
+    --dataset 'liucong/Chinese-DeepSeek-R1-Distill-data-110k-SFT' \
+    --tensor_model_parallel_size 2 \
+    --expert_model_parallel_size 8 \
+    --moe_grouped_gemm true \
+    --moe_shared_expert_overlap true \
+    --moe_aux_loss_coeff 0.01 \
+    --micro_batch_size 1 \
+    --global_batch_size 16 \
+    --packing true \
+    --recompute_granularity full \
+    --recompute_method uniform \
+    --recompute_num_layers 1 \
+    --train_iters 2000 \
+    --eval_iters 50 \
+    --finetune true \
+    --cross_entropy_loss_fusion true \
+    --lr 1e-5 \
+    --lr_warmup_iters 100 \
+    --min_lr 1e-6 \
+    --save megatron_output/Qwen3-30B-A3B-Base \
+    --eval_interval 200 \
+    --save_interval 200 \
+    --max_length 8192 \
+    --num_workers 8 \
+    --dataset_num_proc 8 \
+    --no_save_optim true \
+    --no_save_rng true \
+    --sequence_parallel true \
+    --use_flash_attn true
+IGNORE_WHEN_COPYING_START
+content_copy
+download
+Use code with caution.
+Bash
+IGNORE_WHEN_COPYING_END
+
+自定义数据集格式与 swift sft 相同。
+
+Megatron-SWIFT 与 DeepSpeed 的速度与显存对比 (Qwen3-30B-A3B 全参数微调):
+
+指标	Megatron-LM	DeepSpeed-ZeRO2	DeepSpeed-ZeRO3
+训练速度	9.6s/it		91.2s/it
+GPU 显存用量	16 * 60GiB	OOM	16 * 80GiB
+
+8. 结论
+
+本文档提供了使用 ms-swift 训练 Qwen3 系列模型的实践指南。
+
+遇到问题可在 GitHub issue 中讨论。
+
+这个文档现在更侧重于内容，去掉了 HTML 标记，更容易被 AI 模型解析和理解。同时，重要的链接、代码示例和表格数据也都被保留下来了。
